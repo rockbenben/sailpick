@@ -45,6 +45,10 @@ npm start
 
 运行 `npm test` 检查解析、历史去重和断点续采。运行 `npm run build` 生成 `dist/SailPick/SailPick.exe`，再用 `node smoke.cjs` 在独立用户目录中测试打包版。
 
+Windows 便携包采用应用自身版本号，解压到独立目录运行；升级时退出旧程序，再解压新版替换程序文件。商品数据和设置保存在用户数据目录，不需要复制旧安装目录。当前仅验证 Windows x64，未提供自动更新或代码签名；首次运行可能出现系统提示。
+
+版本标签与 `package.json` 和锁文件版本一致时，Release 工作流构建 ZIP、实际运行窗口测试并生成 SHA-256 校验文件，保留为草稿，确认后再公开。不需要提交独立 Release Notes 文件。
+
 ## 关于 365 开源计划
 
 [365 开源计划](https://github.com/rockbenben/365opensource) 的第 **#054** 个项目——一个人 + AI，一年 300+ 个开源项目。

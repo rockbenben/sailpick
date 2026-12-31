@@ -1,5 +1,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const { version } = require('./package.json')
+if (process.platform !== 'win32' || process.arch !== 'x64')
+  throw Error('SailPick portable build requires Windows x64')
 const out = process.argv.includes('--stage')
     ? '.check/stage/SailPick'
     : 'dist/SailPick',
@@ -10,6 +13,13 @@ require('node:child_process').execFileSync(
   'node_modules/rcedit/bin/rcedit-x64.exe',
   [
     out + '/SailPick.exe',
+    '--set-file-version',
+    version,
+    '--set-product-version',
+    version,
+    '--set-version-string',
+    'OriginalFilename',
+    'SailPick.exe',
     '--set-icon',
     'app.ico',
     '--set-version-string',

@@ -1,0 +1,83 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Validate tag and locked version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -ne 'tag') { throw 'Select a version tag' }
+          $version = node -p "require('./package.json').version"
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag and package version differ' }
+          $locked = node -p "require('./package-lock.json').packages[''].version"
+          if ($locked -ne $version) { throw 'Lockfile version differs' }
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm test
+      - run: npm run build
+      - run: node smoke.cjs
+      - name: Archive verified Windows x64 portable app
+        shell: pwsh
+        run: |
+          $version = node -p "require('./package.json').version"
+          $exe = Get-Item 'dist/SailPick/SailPick.exe'
+          if ($exe.VersionInfo.ProductVersion -ne $version) { throw 'EXE version differs' }
+          $name = "SailPick-v$version-win-x64.zip"
+          $zip = Join-Path (Get-Location) "dist/$name"
+          Compress-Archive -Path 'dist/SailPick/*' -DestinationPath $zip
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            if (-not ($archive.Entries.FullName -contains 'SailPick.exe')) { throw 'ZIP has no root executable' }
+          } finally { $archive.Dispose() }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'dist/SHA256SUMS'), "$hash  $name" + [char]10, [Text.UTF8Encoding]::new($false))
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sailpick-win-x64
+          path: |
+            dist/SailPick-v*-win-x64.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sailpick-win-x64
+          path: dist
+      - name: Create draft without overwriting released assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS
+          # Never change an existing published release or silently replace a draft.
+          if gh release view "$GITHUB_REF_NAME" --json isDraft >/dev/null 2>&1; then
+            echo "::error::Release already exists. Review and preserve the existing draft or published assets."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" ./*.zip SHA256SUMS --verify-tag --draft --title "$GITHUB_REF_NAME" --generate-notes
+
