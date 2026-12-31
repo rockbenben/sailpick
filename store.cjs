@@ -7,7 +7,7 @@ function day(d = new Date()) {
   ].join('-')
 }
 function open(file) {
-  const db = new DatabaseSync(file)
+  const db = new DatabaseSync(file, { timeout: 5000 })
   db.exec(`CREATE TABLE IF NOT EXISTS snapshots(date TEXT, asin TEXT, data TEXT, source TEXT, PRIMARY KEY(date,asin));
     CREATE INDEX IF NOT EXISTS history ON snapshots(asin,date);
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)`)
@@ -31,7 +31,7 @@ function open(file) {
     const insert = db.prepare(
       `INSERT INTO snapshots VALUES (?,?,?,?) ON CONFLICT(date,asin) DO UPDATE SET data=excluded.data,source=excluded.source WHERE excluded.source='采集' OR snapshots.source!='采集'`,
     )
-    db.exec('BEGIN')
+    db.exec('BEGIN IMMEDIATE')
     try {
       const ids = seen(date)
       let count = 0
@@ -73,6 +73,13 @@ function open(file) {
       )
       .all(asin)
       .map((x) => ({ ...JSON.parse(x.data), date: x.date }))
-  return { get, set, save, seen, list, dates, history }
+  function totals() {
+    return db
+      .prepare(
+        "SELECT date,COUNT(*) AS count FROM snapshots WHERE source='采集' GROUP BY date ORDER BY date DESC LIMIT 30",
+      )
+      .all()
+  }
+  return { get, set, save, seen, list, dates, history, totals }
 }
 module.exports = { open, day }

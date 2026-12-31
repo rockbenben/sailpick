@@ -1,0 +1,100 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { open, day } = require('./store.cjs')
+const { daily, due } = require('./daily.cjs')
+const { parseGuide, guide } = require('./guide.cjs')
+const origin = 'https://www.bestreviews.guide'
+const encode = (x) => Buffer.from(x).toString('base64url')
+function card(id, options = {}, link = id) {
+  const ref = new URL(origin + '/redirect')
+  ref.search = new URLSearchParams({
+    url: encode('https://www.amazon.com/dp/' + link),
+    productId: id,
+    source: 'amazon',
+    product_data: encode(
+      JSON.stringify({ ratingScore: 4.2, numberOfReviews: 0 }),
+    ),
+  })
+  const item = {
+    '@type': 'Product',
+    name: 'Item ' + id,
+    offers: {
+      url: ref.href,
+      price: 21.95,
+      priceCurrency: 'USD',
+      priceValidUntil: '2099-01-01',
+      availability: 'https://schema.org/InStock',
+      ...options,
+    },
+  }
+  return (
+    '<script type="application/ld+json">' + JSON.stringify(item) + '</script>'
+  )
+}
+test('公开报价需要匹配的美国站链接、在售美元价格和未过期日期', () => {
+  const html =
+    card('B123456789') +
+    card('B123456789') +
+    card('B111111111', { price: 0 }) +
+    card('B222222222', { priceValidUntil: '2020-01-01' }) +
+    card('B333333333', { priceCurrency: 'EUR' }) +
+    card('B444444444', {}, 'B555555555') +
+    card('B666666666', { availability: 'OutOfStock' })
+  const rows = parseGuide(html, origin, '测试', day())
+  assert.deepEqual(
+    rows.map((x) => x.asin),
+    ['B123456789'],
+  )
+  assert.equal(rows[0].reviews, 0)
+  assert.equal(rows[0].price, 21.95)
+})
+test('受限停止并从断点恢复，保留已采数据，自动补采受时间约束', async () => {
+  const db = open(':memory:')
+  const now = new Date()
+  db.set('hour', '00:00')
+  assert.ok(due(db, now))
+  let calls = 0
+  const config = {
+    pause: async () => {},
+    download: async () =>
+      ++calls === 1
+        ? new Response(card('B123456789'))
+        : new Response('', { status: 429 }),
+  }
+  await assert.rejects(
+    daily(db, new AbortController().signal, () => {}, config),
+    /429/,
+  )
+  assert.equal(db.seen(day()).size, 1)
+  assert.equal(db.get('daily').position, 1)
+  assert.equal(due(db, now), false)
+  db.set('daily', { ...db.get('daily'), next: 0 })
+  assert.ok(due(db, now))
+  let resumed
+  await assert.rejects(
+    daily(db, new AbortController().signal, () => {}, {
+      download: async (url) => {
+        resumed = url
+        return new Response('', { status: 403 })
+      },
+    }),
+    /403/,
+  )
+  assert.match(resumed, /robotic-vacuums$/)
+  db.set('daily', { date: day(), attempts: 4, next: 0 })
+  assert.equal(due(db, now), false)
+  const tomorrow = new Date(now)
+  tomorrow.setDate(now.getDate() + 1)
+  assert.ok(due(db, tomorrow))
+})
+test('同日自动补足 500 个不同 ASIN 后停止请求', async () => {
+  const seen = new Set(Array.from({ length: 499 }, (_, i) => String(i)))
+  let saved
+  await guide({
+    seen,
+    download: async () => new Response(card('B123456789') + card('B222222222')),
+    onPage: (rows) => (saved = rows),
+  })
+  assert.equal(saved.length, 1)
+  assert.equal(seen.size, 500)
+})

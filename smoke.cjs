@@ -7,7 +7,10 @@ fs.mkdirSync(dir, { recursive: true })
 require('./store.cjs').open(path.join(dir, 'products.db')).set('auto', false)
 const launch = () =>
   _electron.launch({
-    executablePath: path.resolve('dist/SailPick/SailPick.exe'),
+    executablePath: path.resolve(
+      process.argv.includes('--stage') ? '.check/stage' : 'dist',
+      'SailPick/SailPick.exe',
+    ),
     args: ['--user-data-dir=' + dir],
     timeout: 12000,
   })
@@ -56,8 +59,16 @@ async function test() {
     await w.selectOption('#dataset', 'sample')
     await w.click('[data-go=settings]')
     await w.check('#auto')
+    await w.check('#scheduled')
     await w.fill('#hour', '23:59')
     await w.click('#apply')
+    await w.getByText('已保存采集计划').waitFor()
+    const visible = await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      win.close()
+      return win.isVisible()
+    })
+    assert.equal(visible, false)
     await app.close()
     app = await launch()
     w = await app.firstWindow()
@@ -82,7 +93,9 @@ async function test() {
       ).join('')
       amazon.fetch = async () => new Response(html)
     })
-    await w.click('#run')
+    await w.click('#task')
+    await w.click('summary')
+    await w.click('#direct')
     await w
       .locator('#content')
       .getByText('今日目标已完成 · 500 / 500')

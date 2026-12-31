@@ -1,6 +1,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const out = 'dist/SailPick',
+const out = process.argv.includes('--stage')
+    ? '.check/stage/SailPick'
+    : 'dist/SailPick',
   dest = out + '/resources/app'
 fs.cpSync(path.dirname(require('electron')), out, { recursive: true })
 fs.renameSync(out + '/electron.exe', out + '/SailPick.exe')
@@ -21,6 +23,7 @@ require('node:child_process').execFileSync(
 fs.rmSync(out + '/resources/default_app.asar', { force: true })
 fs.mkdirSync(dest, { recursive: true })
 for (const name of [
+  'app.ico',
   'index.html',
   'style.css',
   'ui.js',

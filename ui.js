@@ -342,6 +342,47 @@ function compare() {
     '</article>'
   )
 }
+function report() {
+  const totals = new Map(state.totals.map((x) => [x.date, x.count]))
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(state.today + 'T12:00:00')
+    d.setDate(d.getDate() - 6 + i)
+    return d.toLocaleDateString('sv-SE')
+  })
+  const progress = state.progress
+  const info =
+    state.count === 500
+      ? '今日已达标'
+      : state.running
+        ? '采集中'
+        : progress.date !== state.today
+          ? '等待采集'
+          : progress.stopped
+            ? '已手动停止'
+            : progress.attempts >= 4
+              ? '今日自动尝试已结束'
+              : '可手动继续'
+  return (
+    '<article class="block"><div class="title"><h2>最近 7 天 · ' +
+    days.filter((d) => totals.get(d) === 500).length +
+    ' 天达标</h2><small>' +
+    info +
+    '</small></div><div class="flex" style="justify-content:space-between">' +
+    days
+      .map(
+        (d) =>
+          '<div style="text-align:center"><small>' +
+          d.slice(5) +
+          '</small><p><b style="color:' +
+          (totals.get(d) === 500 ? '#008365' : '#476280') +
+          '">' +
+          (totals.get(d) ?? (d === state.today ? '0' : '—')) +
+          '</b></p></div>',
+      )
+      .join('') +
+    '</div><small>每天最多计入 500 个不同 ASIN，同一商品跨天可再次采集。横线代表没有采集记录。</small></article>'
+  )
+}
 function render() {
   const focused = document.activeElement?.id === 'query'
   const pos = focused ? $('#query').selectionStart : 0
@@ -349,21 +390,28 @@ function render() {
   let html
   if (view === 'settings') {
     html =
-      '<article><h2>采集计划</h2><p>按电脑本地时间每天执行一次。应用打开时若已错过计划，会自动补采。关闭窗口后停止运行。</p><label class="flex row"><input id="auto" type="checkbox" ' +
+      '<article><h2>采集计划</h2><p>按电脑本地时间启动，未满 500 件时每天最多自动执行四轮。关闭到托盘后可继续采集。退出程序或关机将暂停，下次启动时会检查当天进度。</p><label class="flex row"><input id="auto" type="checkbox" ' +
       (state.auto ? 'checked' : '') +
       '>启用每日采集<input type="time" id="hour" value="' +
       state.hour +
       '"></label><label class="flex row"><input id="login" type="checkbox" ' +
       (state.login ? 'checked' : '') +
       (state.packaged ? '' : ' disabled') +
-      '>登录 Windows 时启动应用</label><button class="primary" id="apply">保存设置</button></article>'
+      '>登录 Windows 时启动应用</label><label class="flex row"><input type="checkbox" id="scheduled" ' +
+      (state.scheduled ? 'checked' : '') +
+      (state.packaged ? '' : ' disabled') +
+      '>关闭主窗口时保留在系统托盘，继续每日采集</label><button class="primary" id="apply">保存设置</button></article>'
   } else if (view === 'tasks') {
     html =
-      '<article class="block"><div class="title"><h2>美国站畅销榜 · 今日 ' +
+      '<article class="block"><div class="title"><h2>美国站商品 · 今日 ' +
       state.count +
       ' / 500 件</h2><button id="import">' +
       icon('upload') +
-      '导入网页</button></div><p>按 ASIN 去重，重复运行会补足当天剩余数量。遇到验证时停止。可打开亚马逊，手动完成验证后再点立即采集。也可保留亚马逊窗口，切回这里点「读取当前页」，或导入浏览器保存的美国站畅销榜或搜索结果 HTML，导入数据单独标记。</p><button data-go="settings">采集计划</button> <button id="verify">打开亚马逊</button> <button id="capture">读取当前页</button> <button id="live">查看实时商品库</button></article><article><h2>采集记录</h2><p>' +
+      '导入网页</button></div><p>默认从 BestReviews.guide 美国站选品页读取 Amazon.com 报价，按当日 ASIN 去重。第三方报价可能滞后，请以亚马逊详情页为准。手动导入单独计数。</p><div class="flex"><button data-go="settings">采集计划</button> <button id="live">查看实时商品库</button></div><details style="margin-top:16px"><summary>亚马逊畅销榜直采与人工验证</summary><p>直采触发验证时会暂停。打开亚马逊完成验证后再点直采，或读取窗口中的商品。</p><button id="direct" ' +
+      (state.running || state.count >= 500 ? 'disabled' : '') +
+      '>直采畅销榜</button> <button id="verify">打开亚马逊</button> <button id="capture">读取当前页</button></details></article>' +
+      report() +
+      '<article><h2>采集记录</h2><p>' +
       (state.logs.length ? '' : '尚无采集记录') +
       '</p>' +
       state.logs
@@ -501,7 +549,8 @@ async function detail(id) {
       '</div><p>' +
       id +
       ' · ' +
-      p.source +
+      escapeText(p.provider || p.source) +
+      (p.observed ? ' · ' + new Date(p.observed).toLocaleString() : '') +
       ' · ' +
       escapeText(p.category) +
       '</p><div class="flex row"><b>' +
@@ -604,7 +653,7 @@ document.onclick = async (e) => {
     case 'help':
       return modal(
         '使用说明',
-        '<p>美国站畅销榜按本机日期保存，每日目标为 500 个不同 ASIN。点击今日采集查看结果和错误。验证码或网络限制可能导致采集不足。</p><p>2023 历史样本来自 Hugging Face 的 milistu/AMAZON-Products-2023 数据集，仅供体验。切换标题旁的数据源可查看实时库或指定日期。</p><p>点击商品可查看历史记录，勾选最多四件进行对比。价格带含下限、不含上限，均价忽略缺失价格。</p><p>' +
+        '<p>美国站公开报价按本机日期保存，每日目标为 500 个不同 ASIN。点击今日采集查看结果和错误。验证码或网络限制可能导致采集不足。</p><p>2023 历史样本来自 Hugging Face 的 milistu/AMAZON-Products-2023 数据集，仅供体验。切换标题旁的数据源可查看实时库或指定日期。</p><p>点击商品可查看历史记录，勾选最多四件进行对比。价格带含下限、不含上限，均价忽略缺失价格。</p><p>' +
           formula +
           '</p>',
       )
@@ -613,6 +662,8 @@ document.onclick = async (e) => {
       page += el.id === 'prev' ? -1 : 1
       render()
       return $('.panel').scrollIntoView()
+    case 'direct':
+      return api.run('amazon')
     case 'run':
       if (state.running) return api.stop()
       go('tasks')
@@ -623,6 +674,7 @@ document.onclick = async (e) => {
         auto: $('#auto').checked,
         hour: $('#hour').value,
         login: $('#login').checked,
+        scheduled: $('#scheduled').checked,
       })
       render()
       return notify('已保存采集计划')
@@ -649,6 +701,9 @@ document.onclick = async (e) => {
             '潜力分',
             '日期',
             '来源',
+            '来源页面',
+            '采集时间 UTC',
+            'Amazon.com 商品页',
           ],
           ...filtered.map((p) => [
             p.asin,
@@ -660,7 +715,10 @@ document.onclick = async (e) => {
             p.rank,
             p.score,
             p.date,
-            p.source,
+            p.provider || p.source,
+            p.url,
+            p.observed,
+            'https://www.amazon.com/dp/' + p.asin,
           ]),
         ])
       )
@@ -673,8 +731,11 @@ async function init() {
   mode = localStorage.mode ?? (state.dates.length ? '' : 'sample')
   api.update((next) => {
     const stopped = state.running && !next.running
+    const firstLive =
+      !state.dates.length && next.dates.length && !localStorage.mode
     state = next
     if (stopped) notify(state.logs[0].message)
+    if (firstLive && view !== 'settings') return change('')
     if (view === 'settings') shell()
     else if (sample()) render()
     else refresh()

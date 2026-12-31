@@ -1,8 +1,40 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  dialog,
+  shell,
+  Tray,
+  Menu,
+} = require('electron')
 const path = require('node:path'),
   fs = require('node:fs')
 const { open, day } = require('./store.cjs')
 const { collect, parse } = require('./source.cjs')
+const { daily, due } = require('./daily.cjs')
+let tray,
+  quitting = false
+function show() {
+  win?.restore()
+  win?.show()
+  win?.focus()
+}
+function updateTray() {
+  if (!db.get('scheduled', false)) {
+    tray?.destroy()
+    tray = null
+  } else if (!tray) {
+    tray = new Tray(path.join(__dirname, 'app.ico'))
+    tray.setToolTip('蓝帆选品 · 后台采集')
+    tray.on('click', show)
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: '打开蓝帆选品', click: show },
+        { label: '退出并停止采集', click: () => app.quit() },
+      ]),
+    )
+  }
+}
 let win,
   db,
   job,
@@ -12,10 +44,9 @@ let win,
   displayDay = day()
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
-  app.on('second-instance', () => {
-    win?.restore()
-    win?.show()
-    win?.focus()
+  app.on('second-instance', show)
+  app.on('before-quit', () => {
+    quitting = true
   })
   app.on('window-all-closed', () => app.quit())
   app.whenReady().then(start)
@@ -25,6 +56,9 @@ function state() {
     today: day(),
     dates: db.dates(),
     count: db.seen(day()).size,
+    totals: db.totals(),
+    scheduled: db.get('scheduled', false),
+    progress: db.get('daily', {}),
     logs: db.get('logs', []),
     auto: db.get('auto', true),
     hour: db.get('hour', '08:00'),
@@ -43,62 +77,69 @@ function log(message) {
   )
   if (!win.isDestroyed()) win.webContents.send('update', state())
 }
-async function run() {
+async function run(direct = false) {
   const date = day(),
     seen = db.seen(date)
   if (job || seen.size >= 500) return
   job = new AbortController()
-  db.set('last', date)
-  log('开始采集美国站畅销榜')
+  log(
+    direct
+      ? '开始采集美国站畅销榜'
+      : '开始采集美国站公开报价 · BestReviews.guide',
+  )
   let result
   try {
-    await collect({
-      seen,
-      signal: job.signal,
-      resume: paused?.date === date ? paused.url : null,
-      download: (url, options) => {
-        paused = { date, url }
-        return amazon.fetch(url, {
-          ...options,
-          credentials: 'include',
-          cache: 'no-store',
-        })
-      },
-      onPage: async (rows, message) => {
-        paused = null
-        if (day() !== date || job.signal.aborted) throw Error('当日采集已结束')
-        db.save(date, rows, '采集')
-        log(message || '已保存本页商品')
-      },
-    })
+    if (!direct) await daily(db, job.signal, log)
+    else
+      await collect({
+        seen,
+        signal: job.signal,
+        resume: paused?.date === date ? paused.url : null,
+        download: (url, options) => {
+          paused = { date, url }
+          return amazon.fetch(url, {
+            ...options,
+            credentials: 'include',
+            cache: 'no-store',
+          })
+        },
+        onPage: async (rows, message) => {
+          paused = null
+          if (day() !== date || job.signal.aborted)
+            throw Error('当日采集已结束')
+          db.save(
+            date,
+            rows.map((row) => ({
+              ...row,
+              provider: 'Amazon.com',
+              observed: new Date().toISOString(),
+            })),
+            '采集',
+          )
+          log(message || '已保存本页商品')
+        },
+      })
     result =
-      db.seen(date).size === 500
-        ? '今日目标已完成'
-        : '可用榜单已采集完毕，未达到目标'
+      db.seen(date).size === 500 ? '今日目标已完成' : '本轮已结束，未达到目标'
   } catch (e) {
     result = job.signal.aborted ? '已停止采集' : e.message
   }
   job = null
   log(result + ' · ' + db.seen(date).size + ' / 500')
 }
-function tick() {
-  const now = new Date()
+async function tick() {
   if (displayDay !== day()) {
     displayDay = day()
     win.webContents.send('update', state())
   }
-  if (
-    db.get('auto', true) &&
-    db.get('last', '') !== day() &&
-    now.toTimeString().slice(0, 5) >= db.get('hour', '08:00')
-  )
-    void run()
+  if (!job && due(db)) await run()
 }
 function start() {
   amazon = require('electron').session.fromPartition('persist:amazon')
   amazon.setPermissionRequestHandler((_, __, allow) => allow(false))
   db = open(path.join(app.getPath('userData'), 'products.db'))
   win = new BrowserWindow({
+    show: !(db.get('scheduled', false) && process.argv.includes('--tray')),
     width: 1380,
     height: 920,
     minWidth: 1040,
@@ -109,6 +150,14 @@ function start() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
   })
   win.removeMenu()
+  updateTray()
+  win.on('close', (e) => {
+    if (tray && !quitting) {
+      e.preventDefault()
+      browser?.close()
+      win.hide()
+    }
+  })
   win.on('closed', () => browser?.destroy())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
@@ -161,20 +210,25 @@ function start() {
     state,
     list: (date) => db.list(date),
     history: (asin) => db.history(asin),
-    run: () => {
-      void run()
+    run: (mode) => {
+      void run(mode === 'amazon')
     },
     stop: () => job?.abort(),
     product: (asin) => {
       if (/^[A-Z0-9]{10}$/.test(asin))
         return shell.openExternal('https://www.amazon.com/dp/' + asin)
     },
-    settings: ({ auto, hour, login }) => {
+    settings: async ({ auto, hour, login, scheduled }) => {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hour)) throw Error('请选择有效时间')
+      db.set('scheduled', !!(auto && scheduled))
+      updateTray()
       db.set('hour', hour)
       db.set('auto', !!auto)
-      if (app.isPackaged && state().login !== login)
-        app.setLoginItemSettings({ openAtLogin: !!login })
+      if (app.isPackaged && (state().login !== login || login))
+        app.setLoginItemSettings({
+          openAtLogin: !!login,
+          args: scheduled && auto ? ['--tray'] : [],
+        })
       return state()
     },
     import: async () => {
@@ -215,8 +269,7 @@ function start() {
   }
   for (const [key, fn] of Object.entries(actions))
     ipcMain.handle(key, (_, arg) => fn(arg))
-  win.loadFile('index.html').then(() => {
-    tick()
-    setInterval(tick, 30000)
-  })
+  win.loadFile('index.html')
+  tick()
+  setInterval(tick, 30000)
 }
