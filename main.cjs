@@ -104,15 +104,16 @@ async function run(direct = false) {
         fresh: db.fresh,
         signal: job.signal,
         resume: paused?.date === date ? paused.url : null,
-        download: (url, options) => {
+        onRequest: (url) => {
           paused = { date, url }
-          return amazon.fetch(url, {
+        },
+        download: (url, options) =>
+          amazon.fetch(url, {
             ...options,
             credentials: 'include',
             cache: 'no-store',
-          })
-        },
-        onPage: async (rows, message) => {
+          }),
+        onPage: async (rows, message, url) => {
           if (day() !== date || job.signal.aborted)
             throw Error('当日采集已结束')
           db.save(
@@ -120,6 +121,7 @@ async function run(direct = false) {
             rows.map((row) => ({
               ...row,
               provider: 'Amazon.com',
+              url,
               observed: new Date().toISOString(),
             })),
             '采集',
@@ -226,7 +228,12 @@ function start() {
         current.webContents.getURL() !== url
       )
         throw Error('页面已切换，请重新读取当前页')
-      const rows = parse(html, '手动导入')
+      const rows = parse(html, '手动导入').map((row) => ({
+        ...row,
+        provider: 'Amazon.com',
+        url,
+        observed: new Date().toISOString(),
+      }))
       const count = db.save(day(), rows, '导入')
       log('从亚马逊窗口导入或更新 ' + count + ' 件商品')
       return count

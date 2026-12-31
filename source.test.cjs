@@ -115,3 +115,48 @@ test('direct collection rejects a redirect outside the US site', async () => {
   )
   assert.equal(seen.size, 0)
 })
+
+test('manual US redirect retains the requested-page checkpoint and actual source URL', async () => {
+  const calls = [],
+    checkpoints = []
+  const seen = new Set(Array.from({ length: 499 }, (_, i) => String(i)))
+  let savedUrl
+  const original = 'https://www.amazon.com/gp/bestsellers/kitchen'
+  const redirected = 'https://www.amazon.com/gp/bestsellers/kitchen/ref=zg'
+  await collect({
+    seen,
+    download: async (url, options) => {
+      assert.equal(options.redirect, 'manual')
+      calls.push(url)
+      return calls.length === 1
+        ? new Response(null, { status: 302, headers: { location: redirected } })
+        : new Response(best)
+    },
+    onRequest: (url) => checkpoints.push(url),
+    onPage: (rows, message, url) => {
+      savedUrl = url
+    },
+  })
+  assert.deepEqual(calls, [original, redirected])
+  assert.deepEqual(checkpoints, [original])
+  assert.equal(savedUrl, redirected)
+  assert.equal(seen.size, 500)
+})
+test('manual cross-site redirect is blocked before any secondary request', async () => {
+  let calls = 0
+  await assert.rejects(
+    collect({
+      seen: new Set(),
+      download: async () => {
+        calls++
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://www.amazon.ca/gp/bestsellers/kitchen' },
+        })
+      },
+      onPage: assert.fail,
+    }),
+    /非美国站/,
+  )
+  assert.equal(calls, 1)
+})

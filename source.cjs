@@ -129,15 +129,38 @@ function parse(html, category = '导入商品') {
 async function request(url, signal, download) {
   const timeout = AbortSignal.timeout(20000)
   try {
-    const response = await download(url, {
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    })
-    if (new URL(response.url || url).origin !== 'https://www.amazon.com')
-      throw new Error('亚马逊页面已跳转至非美国站，已停止采集。')
-    if (response.status === 404) return ''
-    if (!response.ok)
-      throw new Error(`亚马逊返回 HTTP ${response.status}，请稍后重试。`)
-    return await response.text()
+    let current = url
+    const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+    for (let redirects = 0; redirects <= 5; redirects++) {
+      // Electron's Response.url can be empty. Do not rely on it to detect followed redirects.
+      const response = await download(current, {
+        signal: combined,
+        redirect: 'manual',
+      })
+      if (
+        (response.redirected && !response.url) ||
+        new URL(response.url || current).origin !== 'https://www.amazon.com'
+      )
+        throw new Error(
+          '亚马逊页面已跳转至非美国站或来源无法核实，已停止采集。',
+        )
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const location = response.headers.get('location')
+        await response.body?.cancel()
+        if (!location) throw new Error('亚马逊重定向来源无法核实，已停止采集。')
+        const next = new URL(location, current)
+        if (next.origin !== 'https://www.amazon.com')
+          throw new Error('亚马逊页面已跳转至非美国站，已停止采集。')
+        current = next.href
+        continue
+      }
+      const sourceUrl = response.url || current
+      if (response.status === 404) return { html: '', url: sourceUrl }
+      if (!response.ok)
+        throw new Error(`亚马逊返回 HTTP ${response.status}，请稍后重试。`)
+      return { html: await response.text(), url: sourceUrl }
+    }
+    throw new Error('亚马逊重定向次数过多，请稍后重试。')
   } catch (error) {
     signal?.throwIfAborted()
     if (timeout.aborted) throw new Error('访问亚马逊超时，请稍后重试。')
@@ -150,6 +173,7 @@ async function request(url, signal, download) {
 async function collect({
   seen,
   onPage,
+  onRequest = () => {},
   signal,
   download = fetch,
   resume,
@@ -169,12 +193,18 @@ async function collect({
       if (!first) await delay(6000, undefined, { signal })
       first = false
       signal?.throwIfAborted()
-      const products = parse(await request(url, signal, download), category)
+      onRequest(url)
+      const result = await request(url, signal, download)
+      const products = parse(result.html, category)
       signal?.throwIfAborted()
       const rows = products
         .filter((row) => !seen.has(row.asin) && fresh(row.asin))
         .slice(0, 500 - seen.size)
-      await onPage(rows, `${category} · 第 ${page} 页 · 新增 ${rows.length} 件`)
+      await onPage(
+        rows,
+        `${category} · 第 ${page} 页 · 新增 ${rows.length} 件`,
+        result.url,
+      )
       for (const row of rows) seen.add(row.asin)
       empty = products.length ? 0 : empty + 1
       if (empty === 3)
