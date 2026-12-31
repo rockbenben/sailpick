@@ -32,6 +32,18 @@ require('node:child_process').execFileSync(
 )
 fs.rmSync(out + '/resources/default_app.asar', { force: true })
 fs.mkdirSync(dest, { recursive: true })
+fs.copyFileSync('LICENSE', out + '/LICENSE-SailPick.txt')
+const notices = []
+for (const [dir, pkg] of Object.entries(require('./package-lock.json').packages)) {
+  if (!dir || pkg.dev) continue
+  const file = fs.readdirSync(dir).find((name) => /^license(\.txt)?$/i.test(name))
+  const name = path.basename(dir)
+  const attribution = file
+    ? fs.readFileSync(path.join(dir, file), 'utf8')
+    : require('./' + dir + '/package.json').author
+  notices.push(name + ' ' + pkg.version + ' (' + pkg.license + ')\n' + attribution)
+}
+fs.writeFileSync(out + '/THIRD-PARTY-NOTICES.txt', notices.join('\n\n'))
 for (const name of [
   'app.ico',
   'index.html',

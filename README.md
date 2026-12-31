@@ -2,9 +2,11 @@
 
 > 每天跳过历史 ASIN，按价格和口碑筛选新收录的商品，最多同时对比 4 款。
 
-[![365 开源计划 #054](https://img.shields.io/badge/365%20%E5%BC%80%E6%BA%90%E8%AE%A1%E5%88%92-%23054-1f6feb)](https://github.com/rockbenben/365opensource)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) [![365 开源计划 #054](https://img.shields.io/badge/365%20%E5%BC%80%E6%BA%90%E8%AE%A1%E5%88%92-%23054-1f6feb)](https://github.com/rockbenben/365opensource)
 
-**Windows x64** · [从源码启动](#从源码启动) · 已有免安装包可解压整个文件夹，双击 `SailPick.exe`。
+**[下载 Windows x64 便携版](https://github.com/rockbenben/sailpick/releases/latest)** · [从源码启动](#从源码启动)
+
+下载文件名以 `win-x64.zip` 结尾的压缩包，完整解压后双击 `SailPick.exe`。
 
 ![蓝帆选品的产品调研页，展示历史样本的价格带分布、类目占比和已勾选的两件商品](docs/images/research.png)
 

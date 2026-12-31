@@ -1,6 +1,8 @@
 {
   "name": "sailpick",
   "version": "1.0.0",
+  "license": "MIT",
+  "repository": "github:rockbenben/sailpick",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
