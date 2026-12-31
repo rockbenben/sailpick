@@ -15,5 +15,10 @@ contextBridge.exposeInMainWorld('api', {
       'capture',
     ].map((key) => [key, (arg) => ipcRenderer.invoke(key, arg)]),
   ),
-  update: (fn) => ipcRenderer.on('update', (_, data) => fn(data)),
+  update: (fn) => {
+    ipcRenderer.on('update', (_, data) => fn(data))
+  },
+  error: (fn) => {
+    ipcRenderer.on('operation-error', (_, message) => fn(message))
+  },
 })

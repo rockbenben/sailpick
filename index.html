@@ -20,7 +20,12 @@
       </div>
       <nav></nav>
       <div class="bottom">
-        <div id="task"></div>
+        <div
+          id="task"
+          role="button"
+          tabindex="0"
+          aria-label="查看今日采集任务"
+        ></div>
         <button data-go="settings">
           <i data-lucide="settings"></i>应用设置
         </button>
@@ -31,7 +36,7 @@
         <span class="flag"></span>亚马逊美国站 <small>Amazon.com</small>
         <div class="spacer"></div>
         <span id="status"></span
-        ><button id="help" title="使用说明">
+        ><button id="help" title="使用说明" aria-label="使用说明">
           <i data-lucide="circle-help"></i>
         </button>
       </header>

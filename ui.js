@@ -28,6 +28,8 @@ let view = 'research',
   dir = -1,
   page = 1,
   version = 0,
+  detailVersion = 0,
+  loading = false,
   timer
 const sample = () => mode === 'sample'
 const key = (k) => (sample() ? 'sample' : 'live') + k
@@ -163,6 +165,8 @@ function charts() {
         (n, i) =>
           '<div class="bin" data-band="' +
           i +
+          '" role="button" tabindex="0" aria-pressed="' +
+          (band === String(i)) +
           '" title="筛选 ' +
           bands[i] +
           '"><div style="height:' +
@@ -175,7 +179,7 @@ function charts() {
       )
       .join('') +
     '</div></article><article><h2>类目分布</h2><div class="chart"><div class="ring" style="background:' +
-    (gradient.length ? 'conic-gradient(' + gradient + ')' : '#e9edf5') +
+    (gradient.length ? 'conic-gradient(' + gradient + ')' : 'var(--line)') +
     '"><div><b>' +
     filtered.length +
     '</b><small>商品总数</small></div></div><div class="legend">' +
@@ -237,6 +241,8 @@ function table() {
         ([k, v]) =>
           '<th data-sort="' +
           k +
+          '" tabindex="0" aria-sort="' +
+          (sort === k ? (dir < 0 ? 'descending' : 'ascending') : 'none') +
           '" title="' +
           (k === 'score' ? formula : '点击排序') +
           '">' +
@@ -274,6 +280,8 @@ function table() {
           potential(p) +
           '</td><td><button class="icon ' +
           (has('saved', p.asin) ? 'saved' : '') +
+          '" aria-label="切换收藏" aria-pressed="' +
+          has('saved', p.asin) +
           '" title="切换收藏" data-save="' +
           p.asin +
           '">' +
@@ -385,7 +393,18 @@ function report() {
   )
 }
 function render() {
-  const focused = document.activeElement?.id === 'query'
+  const active = document.activeElement
+  const focused = active?.id === 'query'
+  const taskDetails = $('#content details')?.open
+  const selector = active?.id
+    ? '#' + CSS.escape(active.id)
+    : ['go', 'compare', 'save', 'sort', 'band', 'id']
+        .map((k) =>
+          active?.dataset?.[k] != null
+            ? '[data-' + k + '="' + CSS.escape(active.dataset[k]) + '"]'
+            : '',
+        )
+        .find(Boolean)
   const pos = focused ? $('#query').selectionStart : 0
   shell()
   let html
@@ -446,6 +465,10 @@ function render() {
         )
         .join('') +
       '</article>'
+  } else if (loading) {
+    filtered = []
+    $('#export').disabled = true
+    html = '<div class="empty" role="status">正在读取商品…</div>'
   } else {
     filtered = data.filter(
       (p) =>
@@ -488,9 +511,9 @@ function render() {
         filtered.length +
         ' 件</small><span class="spacer"></span><div class="search">' +
         icon('search') +
-        '<input id="query" type="search" placeholder="搜索商品名称或 ASIN" value="' +
+        '<input id="query" aria-label="搜索商品名称或 ASIN" type="search" placeholder="搜索商品名称或 ASIN" value="' +
         escapeText(query) +
-        '"></div><select id="category"><option value="">全部类目</option>' +
+        '"></div><select id="category" aria-label="类目筛选"><option value="">全部类目</option>' +
         [...new Set(data.map((p) => p.category))]
           .map(
             (c) =>
@@ -501,7 +524,7 @@ function render() {
               '</option>',
           )
           .join('') +
-        '</select><select id="band"><option value="">全部价格</option>' +
+        '</select><select id="band" aria-label="价格筛选"><option value="">全部价格</option>' +
         bands
           .map(
             (b, i) =>
@@ -524,13 +547,16 @@ function render() {
   }
   $('#content').innerHTML = html
   lucide.createIcons()
+  if (taskDetails && $('#content details')) $('#content details').open = true
   if (focused && $('#query')) {
     $('#query').focus()
     $('#query').setSelectionRange(pos, pos)
-  }
+  } else if (selector && !active?.isConnected)
+    $(selector)?.focus({ preventScroll: true })
 }
 
 function go(v) {
+  ++detailVersion
   view = v
   page = 1
   category = query = band = ''
@@ -541,32 +567,49 @@ function go(v) {
 }
 async function refresh() {
   const ticket = ++version
-  const rows = sample() ? samples : await api.list(mode)
-  if (ticket !== version) return
-  data = rows.map((p) => ({ ...p, score: score(p) }))
-  render()
+  try {
+    const rows = sample() ? samples : await api.list(mode)
+    if (ticket !== version) return
+    data = rows.map((p) => ({ ...p, score: score(p) }))
+  } catch (error) {
+    if (ticket !== version) return
+    notify('读取商品失败：' + (error?.message || error))
+  } finally {
+    if (ticket === version) {
+      loading = false
+      render()
+    }
+  }
 }
 async function change(value) {
+  ++detailVersion
   mode = value
+  data = []
+  filtered = []
+  loading = true
   localStorage.mode = mode
   category = query = band = ''
   page = 1
+  render()
   await refresh()
 }
 function modal(title, html) {
   $('dialog').innerHTML =
     '<div class="title"><h2>' +
     title +
-    '</h2><button class="icon" id="close">' +
+    '</h2><button class="icon" id="close" aria-label="关闭对话框">' +
     icon('x') +
     '</button></div>' +
     html
   lucide.createIcons()
-  $('dialog').showModal()
+  if (!$('dialog').open) $('dialog').showModal()
 }
 async function detail(id) {
   const p = data.find((x) => x.asin === id)
+  if (!p) return
+  const ticket = ++detailVersion
   const history = sample() ? [] : await api.history(id)
+  if (ticket !== detailVersion) return
   modal(
     '商品详情',
     '<div class="flex"><div class="thumb">' +
@@ -627,7 +670,13 @@ document.addEventListener(
   true,
 )
 document.onkeydown = (e) => {
-  if (e.key === 'Enter' && e.target.dataset.id) detail(e.target.dataset.id)
+  if (
+    ['Enter', ' '].includes(e.key) &&
+    e.target.matches('[data-id],[data-sort],[data-band],#task')
+  ) {
+    e.preventDefault()
+    e.target.click()
+  }
 }
 document.oninput = (e) => {
   if (e.target.id === 'query' && !e.isComposing) {
@@ -669,6 +718,7 @@ document.onclick = async (e) => {
   }
   switch (el.id) {
     case 'close':
+      ++detailVersion
       return $('dialog').close()
     case 'task':
       return go('tasks')
@@ -680,6 +730,7 @@ document.onclick = async (e) => {
       await change(el.id === 'live' ? '' : el.id)
       return go('research')
     case 'help':
+      ++detailVersion
       return modal(
         '使用说明',
         '<p>美国站公开报价按本机日期保存，每日目标为 500 个从未入库的 ASIN。点击今日新增查看结果和错误。验证码或网络限制可能导致采集不足。</p><p>2023 历史样本来自 Hugging Face 的 milistu/AMAZON-Products-2023 数据集，仅供体验。切换标题旁的数据源可查看实时库或指定日期。</p><p>点击商品可查看历史记录，勾选最多四件进行对比。价格带含下限、不含上限，均价忽略缺失价格。</p><p>' +
@@ -756,11 +807,19 @@ document.onclick = async (e) => {
         notify('已导出 CSV')
   }
 }
-window.onunhandledrejection = (e) => notify(e.reason.message)
+window.onunhandledrejection = (e) =>
+  notify(String(e.reason?.message || e.reason))
 async function init() {
   state = await api.state()
+  api.error((message) => notify(message))
   mode = localStorage.mode ?? (state.dates.length ? '' : 'sample')
-  if (mode === 'extra' && !state.extra) mode = ''
+  if (
+    (mode === 'extra' && !state.extra) ||
+    (mode &&
+      !['sample', 'new', 'extra'].includes(mode) &&
+      !state.dates.includes(mode))
+  )
+    mode = ''
   api.update((next) => {
     const stopped = state.running && !next.running
     const firstLive =

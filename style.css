@@ -3,7 +3,7 @@
 }
 :root {
   --ink: #172339;
-  --muted: #697890;
+  --muted: #5e6f86;
   --blue: #2766ed;
   --line: #e4e9f1;
 }
@@ -92,8 +92,9 @@ aside button.active {
   color: white;
   border-color: transparent;
 }
-.primary:hover {
+.primary:hover:not(:disabled) {
   background: #1958d8;
+  color: white;
 }
 nav label {
   display: block;
@@ -300,7 +301,7 @@ article {
   position: absolute;
   right: 101%;
   top: -9px;
-  color: #8491a6;
+  color: #65748b;
   font-size: 11px;
 }
 .bin {
@@ -411,7 +412,7 @@ article {
   width: clamp(172px, 18vw, 280px);
 }
 input::placeholder {
-  color: #8b98ad;
+  color: #65748b;
 }
 table {
   width: 100%;
@@ -505,13 +506,13 @@ input[type='checkbox'] {
 }
 .score {
   font-weight: 600;
-  color: #0b9778;
+  color: #08775e;
   background: #e2f8ef;
   padding: 4px 9px;
   border-radius: 6px;
 }
 .mid {
-  color: #306bdc;
+  color: #2458b8;
   background: #eaf1ff;
 }
 .icon {
@@ -652,4 +653,120 @@ p {
   color: #214b9b;
   font-size: 23px;
   margin-top: 4px;
+}
+
+/* Follow the system color mode without changing the product's navigation identity. */
+:root {
+  color-scheme: light dark;
+}
+:focus-visible {
+  outline: 2px solid #2766ed;
+  outline-offset: 3px;
+}
+aside :focus-visible {
+  outline-color: #91b5ff;
+}
+.bin[aria-pressed='true'] div {
+  background: #164fc9;
+}
+.bin[aria-pressed='true'] label {
+  font-weight: 700;
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e5edf8;
+    --muted: #a9b9d0;
+    --blue: #548cff;
+    --line: #34445b;
+  }
+  body {
+    background: #131c2b;
+  }
+  header,
+  article,
+  dialog,
+  .ring div {
+    background: #1c2536;
+  }
+  button,
+  select,
+  input {
+    background: #252f43;
+    border-color: #50617b;
+  }
+  button:hover:not(:disabled) {
+    background: #344763;
+    color: #d4e4ff;
+  }
+  .primary,
+  aside button.active {
+    background: #2766ed;
+    color: white;
+  }
+  .primary:hover:not(:disabled) {
+    background: #1958d8;
+    color: white;
+  }
+  aside button:not(.active),
+  .icon {
+    background: transparent;
+  }
+  aside button:hover,
+  #task:hover {
+    background: #203456;
+    color: white;
+  }
+  #dataset {
+    color: #d4e1f7;
+    background: #2c3d59;
+  }
+  input::placeholder {
+    color: #a9b9d0;
+  }
+  th,
+  .checks {
+    color: #c3d1e6;
+    background: #263247;
+  }
+  th,
+  td,
+  .row,
+  .axis,
+  .checks div + div {
+    border-color: #34445b;
+  }
+  tbody tr:hover {
+    background: #27364e;
+  }
+  .axis span,
+  .bin b,
+  p {
+    color: #b9c9df;
+  }
+  .score {
+    color: #8be6c1;
+    background: #23483e;
+  }
+  .mid {
+    color: #bbd2ff;
+    background: #263d63;
+  }
+  .checks b {
+    color: #b5d0ff;
+  }
+  .thumb {
+    border-color: #50617b;
+  }
+  .icon {
+    color: #b7c8df;
+  }
+  :focus-visible {
+    outline-color: #91b5ff;
+  }
 }

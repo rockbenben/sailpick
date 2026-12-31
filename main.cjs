@@ -6,12 +6,14 @@ const {
   shell,
   Tray,
   Menu,
+  nativeTheme,
 } = require('electron')
 const path = require('node:path'),
   fs = require('node:fs')
 const { open, day } = require('./store.cjs')
 const { collect, parse } = require('./source.cjs')
-const { daily, due } = require('./daily.cjs')
+const { daily, due, stopDaily } = require('./daily.cjs')
+const { pathToFileURL } = require('node:url')
 let tray,
   quitting = false
 function show() {
@@ -41,12 +43,15 @@ let win,
   amazon,
   browser,
   paused,
+  timer,
   displayDay = day()
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', show)
   app.on('before-quit', () => {
     quitting = true
+    clearInterval(timer)
+    job?.abort('app-quit')
   })
   app.on('window-all-closed', () => app.quit())
   app.whenReady().then(start)
@@ -77,20 +82,21 @@ function log(message) {
       ...db.get('logs', []),
     ].slice(0, 100),
   )
-  if (!win.isDestroyed()) win.webContents.send('update', state())
+  if (win && !win.isDestroyed()) win.webContents.send('update', state())
 }
 async function run(direct = false) {
   const date = day(),
     seen = db.seen(date)
   if (job || seen.size >= 500) return
-  job = new AbortController()
-  log(
-    direct
-      ? '开始采集美国站畅销榜'
-      : '开始采集美国站公开报价 · BestReviews.guide',
-  )
+  const controller = new AbortController()
+  job = controller
   let result
   try {
+    log(
+      direct
+        ? '开始采集美国站畅销榜'
+        : '开始采集美国站公开报价 · BestReviews.guide',
+    )
     if (!direct) await daily(db, job.signal, log)
     else
       await collect({
@@ -107,7 +113,6 @@ async function run(direct = false) {
           })
         },
         onPage: async (rows, message) => {
-          paused = null
           if (day() !== date || job.signal.aborted)
             throw Error('当日采集已结束')
           db.save(
@@ -119,40 +124,78 @@ async function run(direct = false) {
             })),
             '采集',
           )
+          paused = null
           log(message || '已保存本页商品')
         },
       })
     result =
       db.seen(date).size === 500 ? '今日目标已完成' : '本轮已结束，未达到目标'
   } catch (e) {
-    result = job.signal.aborted ? '已停止采集' : e.message
+    result = controller.signal.aborted ? '已停止采集' : String(e?.message || e)
+  } finally {
+    job = null
+    if (!quitting) {
+      try {
+        log(result + ' · ' + db.seen(date).size + ' / 500')
+      } catch (error) {
+        console.error(error)
+        if (win && !win.isDestroyed())
+          win.webContents.send(
+            'operation-error',
+            '无法保存采集记录，请检查数据文件是否被占用。',
+          )
+      }
+    }
   }
-  job = null
-  log(result + ' · ' + db.seen(date).size + ' / 500')
 }
 async function tick() {
+  if (quitting || !win || win.isDestroyed()) return
   if (displayDay !== day()) {
     displayDay = day()
     win.webContents.send('update', state())
   }
   if (!job && due(db)) await run()
 }
+function reportError(error) {
+  console.error(error)
+  if (win && !win.isDestroyed())
+    win.webContents.send('operation-error', String(error?.message || error))
+}
 function start() {
   amazon = require('electron').session.fromPartition('persist:amazon')
   amazon.setPermissionRequestHandler((_, __, allow) => allow(false))
+  amazon.setPermissionCheckHandler(() => false)
   db = open(path.join(app.getPath('userData'), 'products.db'))
+  if (process.platform === 'win32')
+    app.setAppUserModelId('com.rockbenben.sailpick')
+  const titleOverlay = () => ({
+    color: nativeTheme.shouldUseDarkColors ? '#1c2536' : '#ffffff',
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#e5edf8' : '#445066',
+    height: 44,
+  })
   win = new BrowserWindow({
     show: !(db.get('scheduled', false) && process.argv.includes('--tray')),
     width: 1380,
     height: 920,
     minWidth: 1040,
     minHeight: 690,
-    backgroundColor: '#f5f7fb',
+    icon: path.join(__dirname, 'app.ico'),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#131c2b' : '#f5f7fb',
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#ffffff', symbolColor: '#445066', height: 44 },
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
+    titleBarOverlay: titleOverlay(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
   })
   win.removeMenu()
+  const syncTheme = () => {
+    if (!win.isDestroyed()) win.setTitleBarOverlay(titleOverlay())
+  }
+  nativeTheme.on('updated', syncTheme)
+  win.once('closed', () => nativeTheme.removeListener('updated', syncTheme))
   updateTray()
   win.on('close', (e) => {
     if (tray && !quitting) {
@@ -172,9 +215,17 @@ function start() {
           'https://www.amazon.com'
       )
         throw Error('请先打开亚马逊并进入榜单或搜索结果页')
-      const html = await browser.webContents.executeJavaScript(
+      const current = browser
+      const url = current.webContents.getURL()
+      const html = await current.webContents.executeJavaScript(
         'document.documentElement.outerHTML',
       )
+      if (
+        current.isDestroyed() ||
+        browser !== current ||
+        current.webContents.getURL() !== url
+      )
+        throw Error('页面已切换，请重新读取当前页')
       const rows = parse(html, '手动导入')
       const count = db.save(day(), rows, '导入')
       log('从亚马逊窗口导入或更新 ' + count + ' 件商品')
@@ -212,6 +263,11 @@ function start() {
     },
     state,
     list: (date) => {
+      if (
+        typeof date !== 'string' ||
+        !/^(?:|new|extra|\d{4}-\d{2}-\d{2})$/.test(date)
+      )
+        throw Error('无效的数据来源')
       if (date === 'extra') return db.extras()
       if (date === 'new') {
         const ids = db.seen(day())
@@ -219,16 +275,28 @@ function start() {
       }
       return db.list(date)
     },
-    history: (asin) => db.history(asin),
-    run: (mode) => {
-      void run(mode === 'amazon')
+    history: (asin) => {
+      if (typeof asin !== 'string' || !/^[A-Z0-9]{10}$/.test(asin))
+        throw Error('无效的商品编号')
+      return db.history(asin)
     },
-    stop: () => job?.abort(),
+    run: (mode) => {
+      if (mode !== undefined && mode !== 'amazon') throw Error('无效的采集方式')
+      void run(mode === 'amazon').catch(reportError)
+    },
+    stop: () => {
+      if (job && !job.signal.aborted) {
+        stopDaily(db)
+        job.abort()
+      }
+    },
     product: (asin) => {
-      if (/^[A-Z0-9]{10}$/.test(asin))
+      if (typeof asin === 'string' && /^[A-Z0-9]{10}$/.test(asin))
         return shell.openExternal('https://www.amazon.com/dp/' + asin)
     },
     settings: async ({ auto, hour, login, scheduled }) => {
+      if ([auto, login, scheduled].some((value) => typeof value !== 'boolean'))
+        throw Error('无效的采集设置')
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hour)) throw Error('请选择有效时间')
       db.set('scheduled', !!(auto && scheduled))
       updateTray()
@@ -259,6 +327,19 @@ function start() {
       return n
     },
     export: async (rows) => {
+      if (
+        !Array.isArray(rows) ||
+        rows.some(
+          (row) =>
+            !Array.isArray(row) ||
+            row.length !== 14 ||
+            row.some(
+              (cell) =>
+                cell != null && !['string', 'number'].includes(typeof cell),
+            ),
+        )
+      )
+        throw Error('无效的导出数据')
       const { filePath } = await dialog.showSaveDialog(win, {
         defaultPath: 'SailPick-' + day() + '.csv',
         filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -277,9 +358,21 @@ function start() {
       return true
     },
   }
+  const index = path.join(__dirname, 'index.html')
   for (const [key, fn] of Object.entries(actions))
-    ipcMain.handle(key, (_, arg) => fn(arg))
-  win.loadFile('index.html')
-  tick()
-  setInterval(tick, 30000)
+    ipcMain.handle(key, (event, arg) => {
+      if (
+        event.sender !== win.webContents ||
+        event.senderFrame !== win.webContents.mainFrame ||
+        event.senderFrame.url !== pathToFileURL(index).href
+      )
+        throw Error('此页面无权执行该操作')
+      return fn(arg)
+    })
+  win.loadFile(index)
+  const safeTick = () => {
+    void tick().catch(reportError)
+  }
+  safeTick()
+  timer = setInterval(safeTick, 30000)
 }
