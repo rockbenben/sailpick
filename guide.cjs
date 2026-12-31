@@ -30,10 +30,37 @@ const pages = Array.from(
   { length: Math.max(...lists.map((x) => x.length)) },
   (_, i) => lists.map((list) => list[i]).filter(Boolean),
 ).flat()
+const categories = {
+  Other: '其他商品',
+  'Home & Kitchen': '家居用品',
+  'Kitchen & Dining': '厨房餐饮',
+  'Sports & Outdoors': '运动户外',
+  'Clothing, Shoes & Jewelry': '服饰鞋包',
+  'Tools & Home Improvement': '工具家装',
+  'Health & Household': '健康护理',
+  'Musical Instruments': '乐器',
+  'Arts, Crafts & Sewing': '手工艺品',
+  'Video Games': '电子游戏',
+  'Beauty & Personal Care': '美容个护',
+  'Toys & Games': '玩具游戏',
+  Electronics: '电子产品',
+  Automotive: '汽车用品',
+  'Baby Products': '母婴用品',
+  'Office Products': '办公用品',
+  'Pet Supplies': '宠物用品',
+  'Patio, Lawn & Garden': '园艺户外',
+  'Cell Phones & Accessories': '数码配件',
+  'Industrial & Scientific': '工业用品',
+  'Computers & Accessories': '电脑配件',
+}
 const origin = 'https://www.bestreviews.guide'
 function parseGuide(html, url, category, date) {
   const $ = load(html),
     products = new Map()
+  if (!category) {
+    const name = $('a[href^="/categories/"]').first().text().trim()
+    category = categories[name] || name || '其他商品'
+  }
   for (const tag of $('script[type="application/ld+json"]')) {
     try {
       const item = JSON.parse($(tag).text()),
@@ -112,15 +139,17 @@ async function guide({
   onPage,
   date = day(),
   start = 0,
+  topics = pages,
+  fresh = () => true,
   download = fetch,
   pause = delay,
 }) {
   let failures = 0
-  for (let i = start; i < pages.length && seen.size < 500; i++) {
+  for (let i = start; i < topics.length && seen.size < 500; i++) {
     if (i > start) await pause(2100, undefined, { signal })
     signal?.throwIfAborted()
     if (day() !== date) throw Error('当日采集已结束')
-    const { category, slug } = pages[i],
+    const { category, slug } = topics[i],
       url = origin + '/' + slug
     let rows = []
     try {
@@ -145,19 +174,25 @@ async function guide({
     }
     failures = rows.length ? 0 : failures + 1
     if (failures >= 6) throw Error('连续六个公开选品页没有可用报价，请稍后重试')
-    rows = rows.filter((p) => !seen.has(p.asin)).slice(0, 500 - seen.size)
+    const candidates = rows.filter((p) => !seen.has(p.asin) && fresh(p.asin))
+    const skipped = rows.length - candidates.length
+    rows = candidates.slice(0, 500 - seen.size)
     signal?.throwIfAborted()
     if (day() !== date) throw Error('当日采集已结束')
     await onPage(
       rows,
       'BestReviews.guide · ' +
-        category +
+        (category || rows[0]?.category || '选品') +
         ' / ' +
         slug +
         ' · 新增 ' +
         rows.length +
+        ' 件，过滤 ' +
+        skipped +
         ' 件',
       i + 1,
+      slug,
+      skipped,
     )
     for (const p of rows) seen.add(p.asin)
   }

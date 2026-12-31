@@ -3,6 +3,55 @@ const assert = require('node:assert/strict')
 const { open, day } = require('./store.cjs')
 const { daily, due } = require('./daily.cjs')
 const { parseGuide, guide } = require('./guide.cjs')
+const { slugs } = require('./topics.cjs')
+test('目录仅接收本站选品页并跨日轮换，目录更新不会清空访问历史', () => {
+  const db = open(':memory:')
+  const urls = slugs(
+    [
+      'table-lamps',
+      'table-lamps',
+      'air-fryers',
+      'redirect',
+      'products/bad',
+      'user?x=1',
+    ]
+      .map((s) => '<loc>https://www.bestreviews.guide/' + s + '</loc>')
+      .join('') + '<loc>https://example.com/outside</loc>',
+  )
+  assert.deepEqual(urls, ['table-lamps', 'air-fryers'])
+  db.addTopics(urls)
+  db.visited(urls[0], '2026-12-31')
+  db.addTopics(urls)
+  assert.deepEqual(
+    db.queue('2027-01-01').map((x) => x.slug),
+    ['air-fryers'],
+  )
+  assert.equal(db.queue('2027-02-01').length, 2)
+})
+test('500 条历史采集和导入均被拦截，日目标只计算 500 个从未入库的 ASIN', async () => {
+  const db = open(':memory:')
+  const id = (n) => 'B' + String(n).padStart(9, '0')
+  const products = Array.from({ length: 500 }, (_, i) => ({
+    asin: id(i),
+    title: 'Product ' + i,
+  }))
+  db.save('2000-01-01', products, '采集')
+  db.save('2000-01-02', [{ asin: id(500), title: 'Imported' }], '导入')
+  db.addTopics(['duplicate', 'fresh'])
+  db.set('catalogue', Date.now())
+  const html = Array.from({ length: 505 }, (_, i) => card(id(i + 500))).join('')
+  await daily(db, new AbortController().signal, () => {}, {
+    pause: async () => {},
+    download: async (url) =>
+      new Response(url.endsWith('/duplicate') ? card(id(10)) : html),
+  })
+  const added = db.seen(day())
+  assert.equal(added.size, 500)
+  assert.equal(added.intersection(db.seen('2000-01-01')).size, 0)
+  assert.ok(!added.has(id(500)))
+  assert.equal(db.stats(), 1001)
+  assert.equal(db.get('daily').skipped, 2)
+})
 const origin = 'https://www.bestreviews.guide'
 const encode = (x) => Buffer.from(x).toString('base64url')
 function card(id, options = {}, link = id) {
@@ -50,6 +99,8 @@ test('公开报价需要匹配的美国站链接、在售美元价格和未过�
 })
 test('受限停止并从断点恢复，保留已采数据，自动补采受时间约束', async () => {
   const db = open(':memory:')
+  db.addTopics(['air-fryers', 'robotic-vacuums'])
+  db.set('catalogue', Date.now())
   const now = new Date()
   db.set('hour', '00:00')
   assert.ok(due(db, now))
@@ -66,7 +117,7 @@ test('受限停止并从断点恢复，保留已采数据，自动补采受时�
     /429/,
   )
   assert.equal(db.seen(day()).size, 1)
-  assert.equal(db.get('daily').position, 1)
+  assert.equal(db.get('daily').scanned, 1)
   assert.equal(due(db, now), false)
   db.set('daily', { ...db.get('daily'), next: 0 })
   assert.ok(due(db, now))

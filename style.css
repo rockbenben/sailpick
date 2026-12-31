@@ -633,3 +633,23 @@ p {
     margin-bottom: 14px;
   }
 }
+.checks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: #f5f8fe;
+  border-radius: 10px;
+  padding: 16px 0;
+  margin: 18px 0;
+}
+.checks div {
+  padding: 0 20px;
+}
+.checks div + div {
+  border-left: 1px solid #dce5f4;
+}
+.checks b {
+  display: block;
+  color: #214b9b;
+  font-size: 23px;
+  margin-top: 4px;
+}

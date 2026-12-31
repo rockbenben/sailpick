@@ -56,6 +56,8 @@ function state() {
     today: day(),
     dates: db.dates(),
     count: db.seen(day()).size,
+    library: db.stats(),
+    extra: db.extraCount(),
     totals: db.totals(),
     scheduled: db.get('scheduled', false),
     progress: db.get('daily', {}),
@@ -93,6 +95,7 @@ async function run(direct = false) {
     else
       await collect({
         seen,
+        fresh: db.fresh,
         signal: job.signal,
         resume: paused?.date === date ? paused.url : null,
         download: (url, options) => {
@@ -208,7 +211,14 @@ function start() {
       )
     },
     state,
-    list: (date) => db.list(date),
+    list: (date) => {
+      if (date === 'extra') return db.extras()
+      if (date === 'new') {
+        const ids = db.seen(day())
+        return db.list(day()).filter((row) => ids.has(row.asin))
+      }
+      return db.list(date)
+    },
     history: (asin) => db.history(asin),
     run: (mode) => {
       void run(mode === 'amazon')

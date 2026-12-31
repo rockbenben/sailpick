@@ -58,10 +58,14 @@ test('resume skips stored ASINs and stops at exactly 500 unique products', async
     ...Array.from({ length: 498 }, (_, i) => String(i).padStart(10, '0')),
   ])
   const received = []
-  await collect({ seen, onPage: (rows) => received.push(...rows) })
+  await collect({
+    seen,
+    fresh: (asin) => asin !== 'B088123457',
+    onPage: (rows) => received.push(...rows),
+  })
   assert.deepEqual(
     received.map((row) => row.asin),
-    ['B088123457'],
+    ['B088123458'],
   )
   assert.equal(seen.size, 500)
 })

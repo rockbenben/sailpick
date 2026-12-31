@@ -86,7 +86,8 @@ function shell() {
   const hide = ['tasks', 'settings'].includes(view)
   $('#dataset').hidden = $('#export').hidden = hide
   $('#dataset').innerHTML =
-    '<option value="">实时商品库</option>' +
+    '<option value="">实时商品库</option><option value="new">今日新增</option>' +
+    (state.extra ? '<option value="extra">追加采集</option>' : '') +
     state.dates.map((d) => '<option>' + d + '</option>').join('') +
     '<option value="sample">2023 历史样本</option>'
   $('#dataset').value = mode
@@ -99,7 +100,7 @@ function shell() {
   $('#task').innerHTML =
     '<div class="flex">' +
     icon('cloud-download') +
-    '今日采集<span class="spacer"></span>' +
+    '今日新增<span class="spacer"></span>' +
     icon('chevron-right') +
     '</div><progress value="' +
     state.count +
@@ -380,7 +381,7 @@ function report() {
           '</b></p></div>',
       )
       .join('') +
-    '</div><small>每天最多计入 500 个不同 ASIN，同一商品跨天可再次采集。横线代表没有采集记录。</small></article>'
+    '</div><small>仅统计首次入库的每日采集商品。导入和追加批次不占每日额度。横线表示没有采集记录。</small></article>'
   )
 }
 function render() {
@@ -403,11 +404,31 @@ function render() {
       '>关闭主窗口时保留在系统托盘，继续每日采集</label><button class="primary" id="apply">保存设置</button></article>'
   } else if (view === 'tasks') {
     html =
-      '<article class="block"><div class="title"><h2>美国站商品 · 今日 ' +
+      '<article class="block"><div class="title"><h2>美国站商品 · 今日新增 ' +
       state.count +
       ' / 500 件</h2><button id="import">' +
       icon('upload') +
-      '导入网页</button></div><p>默认从 BestReviews.guide 美国站选品页读取 Amazon.com 报价，按当日 ASIN 去重。第三方报价可能滞后，请以亚马逊详情页为准。手动导入单独计数。</p><div class="flex"><button data-go="settings">采集计划</button> <button id="live">查看实时商品库</button></div><details style="margin-top:16px"><summary>亚马逊畅销榜直采与人工验证</summary><p>直采触发验证时会暂停。打开亚马逊完成验证后再点直采，或读取窗口中的商品。</p><button id="direct" ' +
+      '导入网页</button></div><div class="checks">' +
+      [
+        ['历史唯一 ASIN', state.library],
+        [
+          '今日扫描选品页',
+          state.progress.date === state.today ? state.progress.scanned || 0 : 0,
+        ],
+        [
+          '今日过滤重复报价',
+          state.progress.date === state.today ? state.progress.skipped || 0 : 0,
+        ],
+        ['追加采集', state.extra],
+      ]
+        .map(
+          ([label, n]) =>
+            '<div><small>' + label + '</small><b>' + num(n) + '</b></div>',
+        )
+        .join('') +
+      '</div><p>从 BestReviews.guide 获取美国站报价，优先扫描新选品页。已采集或导入过的 ASIN 自动跳过。第三方报价可能滞后，请以亚马逊详情页为准。</p><div class="flex"><button id="new" class="primary">查看今日新增</button> ' +
+      (state.extra ? '<button id="extra">查看追加采集</button>' : '') +
+      '<button id="live">全部商品</button> <button data-go="settings">采集计划</button></div><details style="margin-top:16px"><summary>亚马逊畅销榜直采与人工验证</summary><p>直采触发验证时会暂停。打开亚马逊完成验证后再点直采，或读取窗口中的商品。</p><button id="direct" ' +
       (state.running || state.count >= 500 ? 'disabled' : '') +
       '>直采畅销榜</button> <button id="verify">打开亚马逊</button> <button id="capture">读取当前页</button></details></article>' +
       report() +
@@ -433,7 +454,13 @@ function render() {
         (view !== 'hot' || p.score >= 75) &&
         (!category || p.category === category) &&
         (band === '' || inside(p, band)) &&
-        (p.title + ' ' + p.asin)
+        (
+          p.title +
+          ' ' +
+          p.asin +
+          ' ' +
+          (p.url?.split('/').pop().replaceAll('-', ' ') || '')
+        )
           .toLowerCase()
           .includes(query.trim().toLowerCase()),
     )
@@ -647,13 +674,15 @@ document.onclick = async (e) => {
       return go('tasks')
     case 'verify':
       return api.verify()
+    case 'new':
+    case 'extra':
     case 'live':
-      await change('')
+      await change(el.id === 'live' ? '' : el.id)
       return go('research')
     case 'help':
       return modal(
         '使用说明',
-        '<p>美国站公开报价按本机日期保存，每日目标为 500 个不同 ASIN。点击今日采集查看结果和错误。验证码或网络限制可能导致采集不足。</p><p>2023 历史样本来自 Hugging Face 的 milistu/AMAZON-Products-2023 数据集，仅供体验。切换标题旁的数据源可查看实时库或指定日期。</p><p>点击商品可查看历史记录，勾选最多四件进行对比。价格带含下限、不含上限，均价忽略缺失价格。</p><p>' +
+        '<p>美国站公开报价按本机日期保存，每日目标为 500 个从未入库的 ASIN。点击今日新增查看结果和错误。验证码或网络限制可能导致采集不足。</p><p>2023 历史样本来自 Hugging Face 的 milistu/AMAZON-Products-2023 数据集，仅供体验。切换标题旁的数据源可查看实时库或指定日期。</p><p>点击商品可查看历史记录，勾选最多四件进行对比。价格带含下限、不含上限，均价忽略缺失价格。</p><p>' +
           formula +
           '</p>',
       )
@@ -701,6 +730,7 @@ document.onclick = async (e) => {
             '潜力分',
             '日期',
             '来源',
+            '入库方式',
             '来源页面',
             '采集时间 UTC',
             'Amazon.com 商品页',
@@ -716,6 +746,7 @@ document.onclick = async (e) => {
             p.score,
             p.date,
             p.provider || p.source,
+            p.source,
             p.url,
             p.observed,
             'https://www.amazon.com/dp/' + p.asin,
@@ -729,6 +760,7 @@ window.onunhandledrejection = (e) => notify(e.reason.message)
 async function init() {
   state = await api.state()
   mode = localStorage.mode ?? (state.dates.length ? '' : 'sample')
+  if (mode === 'extra' && !state.extra) mode = ''
   api.update((next) => {
     const stopped = state.running && !next.running
     const firstLive =

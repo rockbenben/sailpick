@@ -39,7 +39,9 @@ test('每日最多保存 500 个不同的采集 ASIN，导入独立计数，跨�
   assert.equal(db.seen('2026-12-30').size, 500)
   assert.equal(db.list().length, 520)
   db.save('2026-12-31', [{ ...rows[0], price: 20 }], '采集')
-  assert.equal(db.seen('2026-12-31').size, 1)
+  assert.equal(db.seen('2026-12-31').size, 0)
+  assert.equal(db.history(rows[0].asin).length, 1)
+  db.save('2026-12-31', [{ ...rows[0], price: 20 }], '导入')
   assert.equal(db.list()[0].price, 20)
   assert.deepEqual(
     db.history(rows[0].asin).map((x) => x.price),

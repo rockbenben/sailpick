@@ -145,7 +145,14 @@ async function request(url, signal, download) {
   }
 }
 
-async function collect({ seen, onPage, signal, download = fetch, resume }) {
+async function collect({
+  seen,
+  onPage,
+  signal,
+  download = fetch,
+  resume,
+  fresh = () => true,
+}) {
   let empty = 0
   let first = true
   for (const page of [1, 2]) {
@@ -163,7 +170,7 @@ async function collect({ seen, onPage, signal, download = fetch, resume }) {
       const products = parse(await request(url, signal, download), category)
       signal?.throwIfAborted()
       const rows = products
-        .filter((row) => !seen.has(row.asin))
+        .filter((row) => !seen.has(row.asin) && fresh(row.asin))
         .slice(0, 500 - seen.size)
       await onPage(rows, `${category} · 第 ${page} 页 · 新增 ${rows.length} 件`)
       for (const row of rows) seen.add(row.asin)
