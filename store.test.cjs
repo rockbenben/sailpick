@@ -12,7 +12,7 @@ test('打包采集写入等待短时数据库锁，保留本页记录', async ()
   const worker = new Worker(
     `
  const {workerData,parentPort}=require('node:worker_threads')
- const db=new (require('node:sqlite').DatabaseSync)(workerData)
+ const db=new (require('node:sqlite').DatabaseSync)(workerData,{timeout:5000})
  db.exec('BEGIN IMMEDIATE')
  parentPort.postMessage('locked')
  setTimeout(()=>{db.exec('COMMIT');db.close()},250)

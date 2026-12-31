@@ -54,6 +54,16 @@ const categories = {
   'Computers & Accessories': '电脑配件',
 }
 const origin = 'https://www.bestreviews.guide'
+function validThrough(value, date) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false
+  const stamp = Date.parse(value + 'T00:00:00Z')
+  return (
+    Number.isFinite(stamp) &&
+    new Date(stamp).toISOString().slice(0, 10) === value &&
+    value >= date
+  )
+}
 function parseGuide(html, url, category, date) {
   const $ = load(html),
     products = new Map()
@@ -71,7 +81,7 @@ function parseGuide(html, url, category, date) {
         offer?.priceCurrency !== 'USD' ||
         !(Number(offer.price) > 0) ||
         !Number.isFinite(Number(offer.price)) ||
-        offer.priceValidUntil < date ||
+        !validThrough(offer.priceValidUntil, date) ||
         !offer.availability?.endsWith('/InStock')
       )
         continue
@@ -174,6 +184,7 @@ async function guide({
     }
     failures = rows.length ? 0 : failures + 1
     if (failures >= 6) throw Error('连续六个公开选品页没有可用报价，请稍后重试')
+    const recognized = rows.length > 0
     const candidates = rows.filter((p) => !seen.has(p.asin) && fresh(p.asin))
     const skipped = rows.length - candidates.length
     rows = candidates.slice(0, 500 - seen.size)
@@ -185,7 +196,7 @@ async function guide({
         (category || rows[0]?.category || '选品') +
         ' / ' +
         slug +
-        ' · 新增 ' +
+        (recognized ? ' · 新增 ' : ' · 暂无可验证报价，保留待重试 · 新增 ') +
         rows.length +
         ' 件，过滤 ' +
         skipped +
@@ -193,6 +204,7 @@ async function guide({
       i + 1,
       slug,
       skipped,
+      recognized,
     )
     for (const p of rows) seen.add(p.asin)
   }

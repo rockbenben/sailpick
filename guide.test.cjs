@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { open, day } = require('./store.cjs')
-const { daily, due } = require('./daily.cjs')
+const { daily, due, stopDaily } = require('./daily.cjs')
 const { parseGuide, guide } = require('./guide.cjs')
 const { slugs } = require('./topics.cjs')
 test('目录仅接收本站选品页并跨日轮换，目录更新不会清空访问历史', () => {
@@ -148,4 +148,69 @@ test('同日自动补足 500 个不同 ASIN 后停止请求', async () => {
   })
   assert.equal(saved.length, 1)
   assert.equal(seen.size, 500)
+})
+
+test('缺失、不合法的报价有效期不得冒充已核实报价', () => {
+  const html =
+    card('B100000001', { priceValidUntil: undefined }) +
+    card('B100000002', { priceValidUntil: null }) +
+    card('B100000003', { priceValidUntil: '2027-02-30' }) +
+    card('B100000004', { priceValidUntil: 'unknown' }) +
+    card('B100000005', { priceValidUntil: '2026-12-31' })
+  assert.deepEqual(
+    parseGuide(html, origin, '测试', '2026-12-31').map((x) => x.asin),
+    ['B100000005'],
+  )
+})
+test('暂时失败和空响应不被当作已访问，下一轮可重试', async () => {
+  const db = open(':memory:')
+  db.addTopics(['temporarily-unavailable', 'valid', 'empty'])
+  db.set('catalogue', Date.now())
+  await daily(db, new AbortController().signal, () => {}, {
+    pause: async () => {},
+    download: async (url) =>
+      url.endsWith('/valid')
+        ? new Response(card('B100000006'))
+        : url.endsWith('/empty')
+          ? new Response('')
+          : new Response('', { status: 503 }),
+  })
+  assert.deepEqual(
+    db.queue(day()).map((x) => x.slug),
+    ['temporarily-unavailable', 'empty'],
+  )
+  assert.equal(db.seen(day()).size, 1)
+  assert.equal(db.get('daily').scanned, 3)
+  await daily(db, new AbortController().signal, () => {}, {
+    pause: async () => {},
+    download: async () => new Response(card('B100000007')),
+  })
+  assert.equal(db.seen(day()).size, 2)
+  assert.equal(db.queue(day()).length, 0)
+})
+test('未运行自动任务时手动停止直采也能暂停当天自动补采', () => {
+  const db = open(':memory:')
+  db.set('hour', '00:00')
+  assert.ok(due(db))
+  stopDaily(db)
+  assert.equal(due(db), false)
+  assert.equal(db.get('daily').attempts, 0)
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  assert.ok(due(db, tomorrow))
+})
+test('正常退出取消在途任务不会变成当天手动停止', async () => {
+  const db = open(':memory:')
+  db.addTopics(['a-page'])
+  db.set('catalogue', Date.now())
+  const controller = new AbortController()
+  await assert.rejects(
+    daily(db, controller.signal, () => {}, {
+      download: async () => {
+        controller.abort('app-quit')
+        return new Response('')
+      },
+    }),
+  )
+  assert.equal(db.get('daily').stopped, false)
 })

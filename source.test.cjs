@@ -96,3 +96,22 @@ test('cancellation and connection errors leave today’s ASIN index unchanged', 
   await assert.rejects(collect({ seen, onPage: assert.fail }), /无法连接/)
   assert.equal(seen.size, 0)
 })
+
+test('direct collection rejects a redirect outside the US site', async () => {
+  const response = new Response(
+    '<div data-component-type="s-search-result" data-asin="B123456789"><h2>Foreign listing</h2></div>',
+  )
+  Object.defineProperty(response, 'url', {
+    value: 'https://www.amazon.ca/gp/bestsellers/kitchen',
+  })
+  const seen = new Set()
+  await assert.rejects(
+    collect({
+      seen,
+      download: async () => response,
+      onPage: () => assert.fail('must not save'),
+    }),
+    /非美国站/,
+  )
+  assert.equal(seen.size, 0)
+})

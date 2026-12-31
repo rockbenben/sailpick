@@ -12,6 +12,15 @@ function due(db, now = new Date()) {
     db.seen(date).size < 500
   )
 }
+function stopDaily(db, date = day()) {
+  const previous = db.get('daily', {})
+  db.set('daily', {
+    ...(previous.date === date
+      ? previous
+      : { date, attempts: 0, scanned: 0, skipped: 0, next: 0 }),
+    stopped: true,
+  })
+}
 async function daily(db, signal, log, options = {}) {
   const date = day()
   const old = db.get('daily', {})
@@ -34,9 +43,9 @@ async function daily(db, signal, log, options = {}) {
       signal,
       topics: batch,
       fresh: db.fresh,
-      onPage: (rows, message, next, slug, skipped) => {
+      onPage: (rows, message, next, slug, skipped, recognized) => {
         db.save(date, rows, '采集')
-        db.visited(slug, date)
+        if (recognized) db.visited(slug, date)
         run.skipped += skipped
         run.scanned++
         db.set('daily', run)
@@ -44,8 +53,8 @@ async function daily(db, signal, log, options = {}) {
       },
     })
   } finally {
-    run.stopped = signal.aborted
+    run.stopped = signal.aborted && signal.reason !== 'app-quit'
     db.set('daily', run)
   }
 }
-module.exports = { daily, due }
+module.exports = { daily, due, stopDaily }

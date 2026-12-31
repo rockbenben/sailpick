@@ -132,6 +132,8 @@ async function request(url, signal, download) {
     const response = await download(url, {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
+    if (new URL(response.url || url).origin !== 'https://www.amazon.com')
+      throw new Error('亚马逊页面已跳转至非美国站，已停止采集。')
     if (response.status === 404) return ''
     if (!response.ok)
       throw new Error(`亚马逊返回 HTTP ${response.status}，请稍后重试。`)
