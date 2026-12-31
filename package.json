@@ -1,0 +1,21 @@
+{
+  "name": "sailpick",
+  "version": "1.0.0",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test *.test.cjs",
+    "build": "node build.cjs"
+  },
+  "dependencies": {
+    "cheerio": "1.1.2",
+    "lucide": "0.468.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "esbuild": "0.25.12",
+    "playwright-core": "1.65.1",
+    "prettier": "^3.10.3",
+    "rcedit": "^5.0.2"
+  }
+}

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://m.media-amazon.com https://images-na.ssl-images-amazon.com https://images.ssl-images-amazon.com https://images.amazon.com"
+    />
+    <title>蓝帆选品 · SailPick</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside>
+      <div class="logo">
+        <svg width="36" height="38" viewBox="0 0 40 40">
+          <path fill="#50dded" d="M3 29 22 2 16 25Z" />
+          <path fill="#528dff" d="M20 25 25 4 36 28Z" />
+          <path fill="#fff" d="M2 33 Q17 24 39 31 Q20 42 2 33" /></svg
+        >蓝帆选品
+      </div>
+      <nav></nav>
+      <div class="bottom">
+        <div id="task"></div>
+        <button data-go="settings">
+          <i data-lucide="settings"></i>应用设置
+        </button>
+      </div>
+    </aside>
+    <section>
+      <header>
+        <span class="flag"></span>亚马逊美国站 <small>Amazon.com</small>
+        <div class="spacer"></div>
+        <span id="status"></span
+        ><button id="help" title="使用说明">
+          <i data-lucide="circle-help"></i>
+        </button>
+      </header>
+      <main>
+        <div class="heading">
+          <h1></h1>
+          <select id="dataset" aria-label="数据来源"></select>
+          <div class="spacer"></div>
+          <button id="export"><i data-lucide="download"></i>导出 CSV</button
+          ><button class="primary" id="run"></button>
+        </div>
+        <div id="content"></div>
+      </main>
+    </section>
+    <dialog></dialog>
+    <div id="toast" role="status" hidden></div>
+    <script src="node_modules/lucide/dist/umd/lucide.min.js"></script>
+    <script src="sample.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>
