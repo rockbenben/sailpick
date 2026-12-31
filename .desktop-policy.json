@@ -1,9 +1,13 @@
 {
-  "platforms": ["windows-x64"],
+  "platforms": [
+    "windows-x64"
+  ],
   "deviations": [
     {
       "rule": "platforms",
-      "value": ["windows-x64"],
+      "value": [
+        "windows-x64"
+      ],
       "reason": "The existing portable build uses Windows x64 Electron and Windows resource tooling; no other platform binaries or installer are supported yet.",
       "revisitWhen": "Native packaging and real-device validation for another platform are requested."
     },
@@ -11,6 +15,11 @@
       "rule": "draft-never-published",
       "reason": "Windows x64 portable app has no auto-updater. Release assets and notes are manually reviewed before publishing the GitHub draft.",
       "revisitWhen": "An auto-update protocol or unattended public release is adopted."
+    },
+    {
+      "rule": "gh-release-create-retry",
+      "reason": "A successful paginated release listing and remote tag check are mandatory before draft creation. Existing drafts or published assets are intentionally protected; a partial upload is recovered manually by verifying and adding missing assets without clobbering.",
+      "revisitWhen": "A tested draft-resumption protocol can preserve user-written notes and every existing verified asset."
     }
   ]
 }
