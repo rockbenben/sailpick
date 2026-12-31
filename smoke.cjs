@@ -212,7 +212,51 @@ async function test() {
       .getByText('今日目标已完成 · 500 / 500')
       .waitFor({ timeout: 6000 })
     assert.equal((await w.evaluate(() => window.api.list(''))).length, 501)
+    const collected = await w.evaluate(() => api.list('new'))
+    assert.equal(collected.length, 500)
+    assert.ok(
+      collected.every(
+        (row) =>
+          row.url === 'https://www.amazon.com/gp/bestsellers/kitchen' &&
+          row.provider === 'Amazon.com' &&
+          row.observed,
+      ),
+    )
+
     console.log('500 simulated ASINs plus independent HTML import')
+    // Compare and save live products across dates without losing the research filter.
+    const older = '2000-01-01'
+    require('./store.cjs')
+      .open(path.join(dir, 'products.db'))
+      .save(
+        older,
+        [{ asin: 'B900000001', title: 'Older comparison product', price: 12 }],
+        '导入',
+      )
+    const updated = await w.evaluate(() => api.state())
+    await app.evaluate(({ BrowserWindow }, next) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('update', next)
+    }, updated)
+    await w.click('[data-go=research]')
+    await w.selectOption('#dataset', older)
+    await w.getByText('Older comparison product').waitFor()
+    await w.locator('[data-compare]').first().click()
+    await w.locator('[data-save]').first().click()
+    await w.selectOption('#dataset', updated.today)
+    await w.waitForSelector('.product')
+    await w.locator('[data-compare]').first().click()
+    await w.locator('[data-save]').first().click()
+    await w.click('nav [data-go=compare]')
+    await w.locator('.compare-table').waitFor()
+    assert.equal(await w.locator('.product').count(), 2)
+    assert.equal(await w.locator('#dataset').inputValue(), '')
+    await w.click('nav [data-go=saved]')
+    await w.waitForSelector('.product')
+    assert.equal(await w.locator('.product').count(), 2)
+    await w.click('nav [data-go=research]')
+    await w.waitForSelector('.product')
+    assert.equal(await w.locator('#dataset').inputValue(), updated.today)
+    assert.equal(await w.getByText('Older comparison product').count(), 0)
     // Simulate a late result arriving after the user changes the dataset.
     await w.click('[data-go=research]')
     const liveRows = await w.evaluate(() => api.list(''))

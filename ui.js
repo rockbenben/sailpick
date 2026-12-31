@@ -32,6 +32,8 @@ let view = 'research',
   loading = false,
   timer
 const sample = () => mode === 'sample'
+const collectionView = () => ['compare', 'saved'].includes(view)
+const dataSource = () => (collectionView() && !sample() ? '' : mode)
 const key = (k) => (sample() ? 'sample' : 'live') + k
 const read = (k) => JSON.parse(localStorage.getItem(key(k)) || '[]')
 const has = (k, id) => read(k).includes(id)
@@ -88,11 +90,14 @@ function shell() {
   const hide = ['tasks', 'settings'].includes(view)
   $('#dataset').hidden = $('#export').hidden = hide
   $('#dataset').innerHTML =
-    '<option value="">实时商品库</option><option value="new">今日新增</option>' +
-    (state.extra ? '<option value="extra">追加采集</option>' : '') +
-    state.dates.map((d) => '<option>' + d + '</option>').join('') +
+    '<option value="">实时商品库</option>' +
+    (collectionView()
+      ? ''
+      : '<option value="new">今日新增</option>' +
+        (state.extra ? '<option value="extra">追加采集</option>' : '') +
+        state.dates.map((d) => '<option>' + d + '</option>').join('')) +
     '<option value="sample">2023 历史样本</option>'
-  $('#dataset').value = mode
+  $('#dataset').value = dataSource()
   $('#run').innerHTML = state.running
     ? icon('square') + '停止采集'
     : state.count >= 500
@@ -333,7 +338,7 @@ function compare() {
     filtered.length +
     ' / 4 件</h2><button data-go="research">选择商品</button></div>' +
     (filtered.length
-      ? '<table style="table-layout:fixed"><tr><th style="width:115px">对比项</th>' +
+      ? '<table class="compare-table"><tr><th style="width:115px">对比项</th>' +
         filtered.map((p) => '<td>' + product(p) + '</td>').join('') +
         '</tr>' +
         Object.entries(metrics)
@@ -347,7 +352,7 @@ function compare() {
           )
           .join('') +
         '</table>'
-      : '<div class="empty">在产品调研中勾选商品，即可并排对比。<br>历史样本和实时商品分别保存。</div>') +
+      : '<div class="empty">在产品调研中勾选商品，即可并排对比。<br>历史样本和实时商品分别保存；实时商品对比采用各 ASIN 的最新记录。</div>') +
     '</article>'
   )
 }
@@ -382,8 +387,8 @@ function report() {
         (d) =>
           '<div style="text-align:center"><small>' +
           d.slice(5) +
-          '</small><p><b style="color:' +
-          (totals.get(d) === 500 ? '#008365' : '#476280') +
+          '</small><p><b class="report-total ' +
+          (totals.get(d) === 500 ? 'complete' : '') +
           '">' +
           (totals.get(d) ?? (d === state.today ? '0' : '—')) +
           '</b></p></div>',
@@ -556,19 +561,27 @@ function render() {
 }
 
 function go(v) {
+  const previousSource = dataSource()
   ++detailVersion
   view = v
   page = 1
   category = query = band = ''
   sort = v === 'hot' ? 'score' : 'reviews'
   dir = -1
-  render()
+  if (previousSource !== dataSource()) {
+    data = []
+    filtered = []
+    loading = true
+    render()
+    void refresh()
+  } else render()
   $('main').scrollTop = 0
 }
 async function refresh() {
   const ticket = ++version
   try {
-    const rows = sample() ? samples : await api.list(mode)
+    const source = dataSource()
+    const rows = source === 'sample' ? samples : await api.list(source)
     if (ticket !== version) return
     data = rows.map((p) => ({ ...p, score: score(p) }))
   } catch (error) {
@@ -733,7 +746,7 @@ document.onclick = async (e) => {
       ++detailVersion
       return modal(
         '使用说明',
-        '<p>美国站公开报价按本机日期保存，每日目标为 500 个从未入库的 ASIN。点击今日新增查看结果和错误。验证码或网络限制可能导致采集不足。</p><p>2023 历史样本来自 Hugging Face 的 milistu/AMAZON-Products-2023 数据集，仅供体验。切换标题旁的数据源可查看实时库或指定日期。</p><p>点击商品可查看历史记录，勾选最多四件进行对比。价格带含下限、不含上限，均价忽略缺失价格。</p><p>' +
+        '<p>美国站公开报价按本机日期保存，每日目标为 500 个从未入库的 ASIN。点击今日新增查看结果和错误。验证码或网络限制可能导致采集不足。</p><p>2023 历史样本来自 Hugging Face 的 milistu/AMAZON-Products-2023 数据集，仅供体验。切换标题旁的数据源可查看实时库或指定日期。</p><p>点击商品可查看历史记录，勾选最多四件进行对比。收藏和对比跨日期保留，实时商品展示各 ASIN 的最近记录，返回调研时保留此前日期选择。价格带含下限、不含上限，均价忽略缺失价格。</p><p>' +
           formula +
           '</p>',
       )

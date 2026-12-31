@@ -770,3 +770,29 @@ aside :focus-visible {
     outline-color: #91b5ff;
   }
 }
+
+/* Compare the metrics together rather than inheriting tall list rows. */
+.compare-table {
+  table-layout: fixed;
+}
+.compare-table td {
+  height: 42px;
+  overflow-wrap: anywhere;
+}
+.compare-table tr:first-child td {
+  height: 76px;
+}
+.compare-table td:last-child {
+  padding-right: 10px;
+}
+.report-total {
+  color: var(--muted);
+}
+.report-total.complete {
+  color: #08775e;
+}
+@media (prefers-color-scheme: dark) {
+  .report-total.complete {
+    color: #8be6c1;
+  }
+}
